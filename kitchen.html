@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>THE WOK — Live Kitchen Display (KDS)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    :root {
+      --bg: #0B0909;
+      --card: #161212;
+      --border: #2D2323;
+      --cream: #FAF6F0;
+      --muted: #9D908A;
+      --gold: #DFB05A;
+      --blue: #2563EB;
+      --green: #16A34A;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--cream); font-family: 'Plus Jakarta Sans', sans-serif;
+      min-height: 100vh; padding-bottom: 44px; -webkit-font-smoothing: antialiased;
+    }
+    header {
+      background: rgba(20, 14, 14, 0.96); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border); padding: 14px 18px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      position: sticky; top: 0; z-index: 20;
+    }
+    .k-title { display: flex; align-items: center; gap: 10px; font-family: 'Anton', sans-serif; font-size: 25px; letter-spacing: 1px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #F59E0B; box-shadow: 0 0 10px #F59E0B; }
+    .dot.live { background: #22C55E; box-shadow: 0 0 12px #22C55E; }
+    .cloud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); }
+
+    .k-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      border: 1px solid transparent; border-radius: 12px; padding: 10px 16px;
+      font-family: 'Plus Jakarta Sans', sans-serif; font-size: 12.5px; font-weight: 800;
+      cursor: pointer; transition: transform 0.16s ease, box-shadow 0.2s ease;
+    }
+    .k-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+    .k-btn:active { transform: scale(0.96); }
+    .k-btn.gold { background: linear-gradient(180deg, #E8BE6E 0%, #CFA047 100%); color: #171211; box-shadow: 0 6px 16px rgba(223, 176, 90, 0.28); }
+    .k-btn.sound-on { background: linear-gradient(180deg, #166534 0%, #14532D 100%); color: #BBF7D0; border-color: #22C55E; }
+    .k-btn.full { width: 100%; padding: 13px; font-size: 13px; letter-spacing: 0.5px; text-transform: uppercase; }
+    .k-btn.fire { background: linear-gradient(180deg, #3B82F6 0%, #1D4ED8 100%); color: #FFF; box-shadow: 0 8px 18px rgba(37, 99, 235, 0.32); }
+    .k-btn.ready { background: linear-gradient(180deg, #22C55E 0%, #15803D 100%); color: #FFF; box-shadow: 0 8px 18px rgba(22, 163, 74, 0.32); }
+    .k-btn.served { background: linear-gradient(180deg, #352A2A 0%, #241C1C 100%); color: var(--cream); border-color: #463838; }
+
+    /* #2 DARK NEON LENS — KDS FILTER DOCK */
+    .lens-wrap { max-width: 680px; margin: 16px auto 4px; padding: 0 16px; }
+    .neon-lens-nav {
+      position: relative; display: flex; align-items: center; padding: 6px; border-radius: 999px;
+      background: linear-gradient(180deg, rgba(28, 21, 21, 0.94) 0%, rgba(15, 11, 11, 0.98) 100%);
+      border: 1px solid rgba(223, 176, 90, 0.24);
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 245, 225, 0.12);
+      backdrop-filter: blur(18px); user-select: none;
+    }
+    .lens-slider {
+      position: absolute; top: 5px; bottom: 5px; left: 0; border-radius: 999px; pointer-events: none; z-index: 1;
+      background: radial-gradient(circle at 50% 0%, rgba(223, 176, 90, 0.36) 0%, rgba(145, 22, 27, 0.65) 58%, rgba(84, 10, 14, 0.85) 100%);
+      border: 1px solid rgba(223, 176, 90, 0.62);
+      box-shadow: 0 0 22px rgba(223, 176, 90, 0.28), 0 0 16px rgba(163, 23, 29, 0.48);
+      transition: transform 0.38s cubic-bezier(.22, 1.12, .36, 1), width 0.38s cubic-bezier(.22, 1.12, .36, 1);
+    }
+    .lens-slider::after {
+      content: ""; position: absolute; bottom: 2px; left: 24%; right: 24%; height: 2px; border-radius: 99px;
+      background: linear-gradient(90deg, transparent, #F5D28B, transparent); box-shadow: 0 0 8px #DFB05A;
+    }
+    .lens-item {
+      position: relative; z-index: 2; flex: 1; background: none; border: none;
+      color: rgba(250, 246, 240, 0.54); display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 4px; padding: 8px 4px; cursor: pointer;
+      font-family: 'Plus Jakarta Sans', sans-serif; font-size: 11px; font-weight: 700; transition: color 0.25s;
+    }
+    .lens-item svg { width: 17px; height: 17px; transition: transform 0.25s, color 0.25s; }
+    .lens-item.active { color: #FFFDF8; text-shadow: 0 0 10px rgba(223, 176, 90, 0.5); }
+    .lens-item.active svg { color: var(--gold); transform: translateY(-1px) scale(1.06); filter: drop-shadow(0 0 6px rgba(223, 176, 90, 0.72)); }
+
+    .alerts { padding: 12px 18px 0; display: flex; flex-direction: column; gap: 10px; }
+    .alert-bar {
+      background: linear-gradient(90deg, #4A070A, #881318); border: 1px solid #F87171; border-radius: 14px;
+      padding: 13px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      box-shadow: 0 10px 24px rgba(136, 19, 24, 0.3);
+    }
+
+    .grid { padding: 16px 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .ticket {
+      background: var(--card); border: 2px solid var(--border); border-radius: 20px; padding: 18px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.35);
+    }
+    .ticket.pending { border-color: var(--gold); }
+    .ticket.preparing { border-color: var(--blue); }
+    .ticket.ready { border-color: var(--green); }
+
+    .t-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .t-tbl { font-family: 'Anton', sans-serif; font-size: 28px; letter-spacing: 0.6px; }
+    .t-meta { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--gold); font-weight: 700; }
+
+    .t-list { list-style: none; display: flex; flex-direction: column; gap: 9px; margin-top: 12px; }
+    .t-list li { font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .qty { background: #292020; color: var(--gold); font-family: 'JetBrains Mono', monospace; padding: 3px 9px; border-radius: 7px; font-size: 13.5px; }
+    .note {
+      margin-top: 12px; background: rgba(223, 176, 90, 0.12); border: 1px dashed var(--gold);
+      color: #FDE68A; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div>
+      <div class="k-title"><span class="dot" id="cloud-dot"></span><span>THE WOK &bull; KITCHEN DISPLAY</span></div>
+      <div class="cloud-sub" id="cloud-status">Connecting to Live Cloud...</div>
+    </div>
+    <button id="snd-btn" class="k-btn gold" onclick="enableAudio()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+      <span>Enable Sound Alert</span>
+    </button>
+  </header>
+
+  <div class="lens-wrap">
+    <nav class="neon-lens-nav" id="kds-lens-nav">
+      <div class="lens-slider" id="kds-lens-slider"></div>
+      <button class="lens-item active" onclick="setFilter('all', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>
+        <span id="lbl-all">All (0)</span>
+      </button>
+      <button class="lens-item" onclick="setFilter('pending', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+        <span id="lbl-pending">New (0)</span>
+      </button>
+      <button class="lens-item" onclick="setFilter('preparing', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c1 3-1 5 1 7 2 2 4 3 4 7a5 5 0 1 1-10 0c0-2 1-4 2-5 0 2 1 3 2 3 0-3 1-6 1-12z"></path></svg>
+        <span id="lbl-preparing">Wok (0)</span>
+      </button>
+      <button class="lens-item" onclick="setFilter('ready', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        <span id="lbl-ready">Ready (0)</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="alerts" id="alerts"></div>
+  <main class="grid" id="grid"></main>
+
+  <script>
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDL7r4CSnEmvlSFHFPfdTL2CCRnjs8-098",
+      authDomain: "smart-restaurant-8f8dd.firebaseapp.com",
+      databaseURL: "https://smart-restaurant-8f8dd-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "smart-restaurant-8f8dd",
+      storageBucket: "smart-restaurant-8f8dd.firebasestorage.app",
+      messagingSenderId: "987176607663",
+      appId: "1:987176607663:web:780910e89a2d98bf18696e",
+      measurementId: "G-58Y8PY1YRG"
+    };
+
+    const ROOT = "wok_live_v3";
+    let db = null;
+    try {
+      if (window.firebase) {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        db = firebase.database();
+      }
+    } catch (e) { db = null; }
+
+    function esc(s) {
+      return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    let ordersArr = [], alertsArr = [];
+    let audioOn = false, ctx = null, knownOrders = new Set(), knownAlerts = new Set(), booted = false, activeFilter = "all";
+
+    function positionKdsLens() {
+      const nav = document.getElementById("kds-lens-nav");
+      const slider = document.getElementById("kds-lens-slider");
+      const active = nav.querySelector(".lens-item.active");
+      if (!active || !slider) return;
+      slider.style.width = active.offsetWidth + "px";
+      slider.style.transform = `translateX(${active.offsetLeft}px)`;
+    }
+
+    function setFilter(f, btn) {
+      activeFilter = f;
+      document.querySelectorAll("#kds-lens-nav .lens-item").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      positionKdsLens();
+      render();
+    }
+
+    function enableAudio() {
+      audioOn = true;
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+      beep();
+      const b = document.getElementById("snd-btn");
+      b.className = "k-btn sound-on";
+      b.querySelector("span").textContent = "Sound Alert: ON";
+    }
+
+    function beep() {
+      if (!audioOn || !ctx) return;
+      try {
+        [700, 960].forEach((f, i) => {
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.frequency.setValueAtTime(f, ctx.currentTime + i * 0.16);
+          g.gain.setValueAtTime(0.28, ctx.currentTime + i * 0.16);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.18);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.16);
+          osc.stop(ctx.currentTime + i * 0.16 + 0.19);
+        });
+      } catch (e) {}
+    }
+
+    function timerStr(ts) {
+      const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    }
+
+    function setOrderStatus(id, status) {
+      if (db) db.ref(ROOT + "/orders/" + id + "/status").set(status).catch(() => {});
+    }
+
+    function clearAlert(id) {
+      if (db) db.ref(ROOT + "/alerts/" + id + "/resolved").set(true).catch(() => {});
+    }
+
+    function render() {
+      const activeAlerts = alertsArr.filter(a => !a.resolved).sort((a, b) => b.timestamp - a.timestamp);
+      document.getElementById("alerts").innerHTML = activeAlerts.map(a => `
+        <div class="alert-bar">
+          <div><strong>TABLE #${a.table}</strong> &mdash; ${esc(a.reason)} (${timerStr(a.timestamp)} ago)</div>
+          <button class="k-btn" style="background:#FFF; color:#7F1D1D; padding:7px 14px;" onclick="clearAlert('${esc(a.id)}')">Done</button>
+        </div>
+      `).join("");
+
+      const allActive = ordersArr.filter(o => o.status !== "served").sort((a, b) => a.timestamp - b.timestamp);
+      document.getElementById("lbl-all").textContent = `All (${allActive.length})`;
+      document.getElementById("lbl-pending").textContent = `New (${allActive.filter(o => o.status === 'pending').length})`;
+      document.getElementById("lbl-preparing").textContent = `Wok (${allActive.filter(o => o.status === 'preparing').length})`;
+      document.getElementById("lbl-ready").textContent = `Ready (${allActive.filter(o => o.status === 'ready').length})`;
+
+      const shown = activeFilter === "all" ? allActive : allActive.filter(o => o.status === activeFilter);
+      const grid = document.getElementById("grid");
+      if (!shown.length) {
+        grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:var(--muted); padding:72px 20px;">Woks ready! Waiting for live table orders...</div>`;
+        return;
+      }
+
+      grid.innerHTML = shown.map(o => {
+        const btn = o.status === "pending"
+          ? `<button class="k-btn fire full" onclick="setOrderStatus('${esc(o.id)}','preparing')">Fire Wok &bull; Start Cooking</button>`
+          : o.status === "preparing"
+          ? `<button class="k-btn ready full" onclick="setOrderStatus('${esc(o.id)}','ready')">Mark Food Ready</button>`
+          : `<button class="k-btn served full" onclick="setOrderStatus('${esc(o.id)}','served')">Mark Served &amp; Clear</button>`;
+        return `
+          <div class="ticket ${o.status}">
+            <div>
+              <div class="t-head">
+                <span class="t-tbl">TABLE #${o.table}</span>
+                <span class="t-meta">${timerStr(o.timestamp)} &bull; ${o.status.toUpperCase()}</span>
+              </div>
+              <ul class="t-list">
+                ${(o.items || []).map(i => `<li><span class="qty">${i.qty}x</span><span>${esc(i.name)}</span></li>`).join("")}
+              </ul>
+              ${o.note ? `<div class="note">CHEF NOTE: ${esc(o.note)}</div>` : ""}
+            </div>
+            <div>${btn}</div>
+          </div>`;
+      }).join("");
+    }
+
+    function startCloudSync() {
+      if (!db) {
+        document.getElementById("cloud-status").textContent = "Offline mode — check internet connection";
+        return;
+      }
+      db.ref(".info/connected").on("value", snap => {
+        const ok = snap.val() === true;
+        document.getElementById("cloud-dot").classList.toggle("live", ok);
+        document.getElementById("cloud-status").textContent = ok ? "Cloud Live • Synced across all phones" : "Reconnecting to Cloud...";
+      });
+
+      db.ref(ROOT + "/orders").on("value", snap => {
+        const val = snap.val() || {};
+        ordersArr = Object.values(val).filter(Boolean);
+        if (booted && ordersArr.some(o => !knownOrders.has(o.id) && o.status === "pending")) beep();
+        ordersArr.forEach(o => knownOrders.add(o.id));
+        booted = true;
+        render();
+      }, () => {
+        document.getElementById("cloud-status").textContent = "Permission denied — check Firebase Database Rules";
+      });
+
+      db.ref(ROOT + "/alerts").on("value", snap => {
+        const val = snap.val() || {};
+        alertsArr = Object.values(val).filter(Boolean);
+        if (booted && alertsArr.some(a => !knownAlerts.has(a.id) && !a.resolved)) beep();
+        alertsArr.forEach(a => knownAlerts.add(a.id));
+        render();
+      });
+    }
+
+    window.addEventListener("resize", positionKdsLens);
+    setInterval(render, 1000);
+    render();
+    requestAnimationFrame(positionKdsLens);
+    startCloudSync();
+  </script>
+</body>
+</html>
